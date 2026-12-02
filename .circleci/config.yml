@@ -14,8 +14,8 @@ jobs:
       - run:
           name: Run Ruff linter and formatter
           command: |
-            ruff check . --fix
-            ruff format .
+            ruff check .
+            ruff format --check .
       - run:
           name: Run MyPy type checker
           command: mypy . || echo "MyPy found issues but continuing"
@@ -29,23 +29,68 @@ jobs:
     steps:
       - checkout
       - run:
-          name: Install dependencies
-          command: |
-            sudo npm install -g pnpm
-            pnpm install --frozen-lockfile
+          name: Install pnpm
+          command: sudo npm install -g pnpm
       - run:
-          name: Run linting
+          name: Install root dependencies
+          command: pnpm install --frozen-lockfile
+      - run:
+          name: Install functions dependencies
+          command: |
+            cd functions
+            npm install
+      - run:
+          name: Run ESLint on functions
           command: |
             cd functions
             npm run lint -- --max-warnings 0
       - run:
-          name: TypeScript type check
+          name: TypeScript type check on functions
           command: |
             cd functions
             npx tsc --noEmit
+
+  worker-tests:
+    docker:
+      - image: cimg/node:20.18
+    steps:
+      - checkout
       - run:
-          name: Quality GC check
-          command: npx quality-gc run || echo "Quality GC issues found"
+          name: Install app worker dependencies
+          command: |
+            cd app
+            npm install
+      - run:
+          name: Run Cloudflare Worker tests
+          command: |
+            cd app
+            npm test -- --run
+      - run:
+          name: TypeScript type check on worker
+          command: |
+            cd app
+            npx tsc --noEmit
+
+  worker-deploy:
+    docker:
+      - image: cimg/node:20.18
+    steps:
+      - checkout
+      - run:
+          name: Install app worker dependencies
+          command: |
+            cd app
+            npm install
+      - run:
+          name: Deploy Cloudflare Worker (ytstudio)
+          command: |
+            if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+              echo "CLOUDFLARE_API_TOKEN not set — skipping deployment."
+              echo "Set CLOUDFLARE_API_TOKEN in CircleCI project environment variables to enable."
+              exit 0
+            fi
+            cd app
+            npm run deploy
 
 workflows:
   version: 2
@@ -53,3 +98,17 @@ workflows:
     jobs:
       - python-checks
       - node-checks
+      - worker-tests
+
+  deploy:
+    jobs:
+      - worker-tests:
+          filters:
+            branches:
+              only: main
+      - worker-deploy:
+          requires:
+            - worker-tests
+          filters:
+            branches:
+              only: main
