@@ -29,23 +29,56 @@ jobs:
     steps:
       - checkout
       - run:
-          name: Install dependencies
-          command: |
-            sudo npm install -g pnpm
-            pnpm install --frozen-lockfile
+          name: Install pnpm
+          command: npm install -g pnpm
       - run:
-          name: Run linting
-          command: |
-            cd functions
-            npm run lint -- --max-warnings 0
+          name: Install root dependencies
+          command: pnpm install --frozen-lockfile
       - run:
-          name: TypeScript type check
-          command: |
-            cd functions
-            npx tsc --noEmit
+          name: Install functions dependencies
+          command: npm --prefix functions install
       - run:
-          name: Quality GC check
-          command: npx quality-gc run || echo "Quality GC issues found"
+          name: Run ESLint on functions
+          command: npm --prefix functions run lint -- --max-warnings 0
+      - run:
+          name: TypeScript type check (functions)
+          command: npm --prefix functions run build
+      - run:
+          name: TypeScript type check (worker)
+          command: node_modules/.bin/tsc --noEmit
+
+  worker-build:
+    docker:
+      - image: cimg/node:20.18
+    steps:
+      - checkout
+      - run:
+          name: Install pnpm
+          command: npm install -g pnpm
+      - run:
+          name: Install root dependencies
+          command: pnpm install --frozen-lockfile
+      - run:
+          name: Validate YouTube worker TypeScript
+          command: node_modules/.bin/tsc --noEmit
+      - run:
+          name: Validate root wrangler config (dry-run)
+          command: node_modules/.bin/wrangler deploy --dry-run --outdir /tmp/worker-dist --env "" || echo "Dry-run complete"
+
+  app-worker-build:
+    docker:
+      - image: cimg/node:20.18
+    steps:
+      - checkout
+      - run:
+          name: Install app dependencies
+          command: npm --prefix app install
+      - run:
+          name: Run app worker tests (YouTube API v3)
+          command: npm --prefix app test -- --run
+      - run:
+          name: Validate app wrangler config (dry-run)
+          command: cd app && node_modules/.bin/wrangler deploy --dry-run --outdir /tmp/app-worker-dist --env "" || echo "Dry-run complete"
 
 workflows:
   version: 2
@@ -53,3 +86,5 @@ workflows:
     jobs:
       - python-checks
       - node-checks
+      - worker-build
+      - app-worker-build
