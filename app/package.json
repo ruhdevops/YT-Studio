@@ -13,6 +13,7 @@
 		"@cloudflare/vitest-pool-workers": "^0.12.4",
 		"typescript": "^5.5.2",
 		"vitest": "~3.2.0",
-		"wrangler": "^3.101.0"
+		"wrangler": "^3.101.0",
+		"@cloudflare/workers-types": "^4.20260508.1"
 	}
 }

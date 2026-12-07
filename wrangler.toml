@@ -1,0 +1,11 @@
+name = "ytstudio"
+main = "src/youtube-worker.ts"
+compatibility_date = "2025-01-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+ENVIRONMENT = "development"
+CHANNEL_ID = "UCrjJP_SHUeCmqpTSHJCXkdA"
+
+[env.production]
+vars = { ENVIRONMENT = "production", CHANNEL_ID = "UCrjJP_SHUeCmqpTSHJCXkdA" }
