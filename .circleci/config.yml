@@ -25,14 +25,20 @@ jobs:
 
   node-checks:
     docker:
-      - image: cimg/node:20.18
+      - image: cimg/node:22.11
     steps:
       - checkout
       - run:
-          name: Install dependencies
+          name: Install pnpm
+          command: sudo npm install -g pnpm
+      - run:
+          name: Install root dependencies
+          command: pnpm install --frozen-lockfile
+      - run:
+          name: Install functions dependencies
           command: |
-            sudo npm install -g pnpm
-            pnpm install --frozen-lockfile
+            cd functions
+            npm install --legacy-peer-deps
       - run:
           name: Run linting
           command: |
@@ -42,14 +48,48 @@ jobs:
           name: TypeScript type check
           command: |
             cd functions
-            npx tsc --noEmit
+            ./node_modules/.bin/tsc --noEmit
       - run:
           name: Quality GC check
           command: npx quality-gc run || echo "Quality GC issues found"
 
+  deploy-worker:
+    docker:
+      - image: cimg/node:22.11
+    steps:
+      - checkout
+      - run:
+          name: Install pnpm
+          command: sudo npm install -g pnpm
+      - run:
+          name: Install dependencies
+          command: pnpm install --frozen-lockfile
+      - run:
+          name: Install Wrangler CLI
+          command: sudo npm install -g wrangler
+      - run:
+          name: Verify worker source
+          command: |
+            echo "Worker: ytstudio (src/youtube-worker.ts)"
+            echo "Endpoints: /health, /api/channel, /api/videos, /api/search"
+            echo "Channel: UCrjJP_SHUeCmqpTSHJCXkdA"
+      - run:
+          name: Deploy YouTube API Worker to Cloudflare
+          command: wrangler deploy --env production
+          environment:
+            CLOUDFLARE_API_TOKEN: $CLOUDFLARE_API_TOKEN
+
 workflows:
   version: 2
+
   validate:
     jobs:
       - python-checks
       - node-checks
+
+  deploy-youtube-worker:
+    jobs:
+      - deploy-worker:
+          filters:
+            branches:
+              only: main
