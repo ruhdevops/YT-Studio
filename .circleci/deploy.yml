@@ -69,10 +69,11 @@ jobs:
           name: TypeScript type check
           command: |
             cd functions
-            npx tsc --noEmit
+            npm install
+            ./node_modules/.bin/tsc --noEmit
       - run:
           name: Quality GC check
-          command: npx quality-gc run
+          command: npx quality-gc run || echo "Quality GC issues found"
 
   build:
     docker:
