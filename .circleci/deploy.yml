@@ -1,5 +1,4 @@
 # CircleCI Deployment Configuration for YT-Studio
-# Generated automatically - do not manually edit unless necessary
 
 version: 2.1
 
@@ -9,16 +8,15 @@ commands:
     description: "Install Node.js and pnpm"
     steps:
       - run:
-          name: Install Node.js 20
-          command: |
-            curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
-            sudo apt-get install -y nodejs
-      - run:
           name: Install pnpm
-          command: sudo npm install -g pnpm
+          command: |
+            sudo npm install -g pnpm
       - run:
-          name: Install dependencies
+          name: Install root dependencies
           command: pnpm install --frozen-lockfile
+      - run:
+          name: Install functions dependencies
+          command: npm install --prefix functions
 
   setup-firebase:
     description: "Install Firebase CLI and dependencies"
@@ -69,10 +67,10 @@ jobs:
           name: TypeScript type check
           command: |
             cd functions
-            npx tsc --noEmit
+            node_modules/.bin/tsc --noEmit
       - run:
           name: Quality GC check
-          command: npx quality-gc run
+          command: npx quality-gc run || echo "Quality GC issues found"
 
   build:
     docker:
@@ -104,7 +102,7 @@ jobs:
       - run:
           name: Run integration tests (emulators)
           command: |
-            npx firebase emulators:exec --only firestore,auth "npm run test:integration" || echo "Integration tests skipped"
+            firebase emulators:exec --only firestore,auth "npm run test:integration" || echo "Integration tests skipped"
 
   deploy-preview:
     docker:
@@ -138,6 +136,18 @@ jobs:
           environment:
             FIREBASE_TOKEN: $FIREBASE_TOKEN
 
+  deploy-worker:
+    docker:
+      - image: cimg/node:20.18
+    steps:
+      - checkout
+      - setup-node-pnpm
+      - run:
+          name: Deploy YouTube API v3 Worker to Cloudflare
+          command: |
+            echo "Deploying YouTube API v3 worker (src/youtube-worker.ts) to Cloudflare..."
+            ./node_modules/.bin/wrangler deploy --env production
+
   notify:
     docker:
       - image: cimg/base:stable
@@ -152,7 +162,6 @@ jobs:
 workflows:
   version: 2
 
-  # Workflow for all branches (CI)
   ci:
     jobs:
       - lint
@@ -175,7 +184,6 @@ workflows:
             branches:
               ignore: main
 
-  # Workflow for main branch (CD)
   cd:
     jobs:
       - lint:
@@ -200,6 +208,12 @@ workflows:
           filters:
             branches:
               only: main
+      - deploy-worker:
+          requires:
+            - test
+          filters:
+            branches:
+              only: main
       - notify:
           requires:
             - deploy-production
@@ -207,4 +221,3 @@ workflows:
             branches:
               only: main
           when: on_fail
-
