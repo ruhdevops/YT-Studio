@@ -16,9 +16,10 @@ jobs:
           command: |
             ruff check . --fix
             ruff format .
+            ruff check .
       - run:
           name: Run MyPy type checker
-          command: mypy . || echo "MyPy found issues but continuing"
+          command: mypy . --ignore-missing-imports || echo "MyPy found issues but continuing"
       - run:
           name: Run pytest
           command: pytest || echo "No tests found"
@@ -29,23 +30,76 @@ jobs:
     steps:
       - checkout
       - run:
-          name: Install dependencies
+          name: Install pnpm and root dependencies
           command: |
             sudo npm install -g pnpm
             pnpm install --frozen-lockfile
       - run:
-          name: Run linting
+          name: Install functions dependencies
+          command: |
+            cd functions
+            npm install --legacy-peer-deps
+      - run:
+          name: Run functions linting
           command: |
             cd functions
             npm run lint -- --max-warnings 0
       - run:
-          name: TypeScript type check
+          name: TypeScript type check (functions)
           command: |
             cd functions
             npx tsc --noEmit
       - run:
+          name: TypeScript type check (worker)
+          command: npx tsc --noEmit
+      - run:
           name: Quality GC check
           command: npx quality-gc run || echo "Quality GC issues found"
+
+  youtube-worker:
+    docker:
+      - image: cimg/node:20.18
+    steps:
+      - checkout
+      - run:
+          name: Install pnpm and dependencies
+          command: |
+            sudo npm install -g pnpm
+            pnpm install --frozen-lockfile
+      - run:
+          name: Validate YouTube worker TypeScript
+          command: npx tsc --noEmit
+      - run:
+          name: Fetch YouTube API v3 channel data (demo validation)
+          command: |
+            node -e "
+              const channelId = 'UCrjJP_SHUeCmqpTSHJCXkdA';
+              const apiKey = process.env.YOUTUBE_API_KEY || '';
+              if (!apiKey) {
+                console.log('YOUTUBE_API_KEY not set — skipping live fetch, worker will serve demo data');
+                process.exit(0);
+              }
+              const url = 'https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&id=' + channelId + '&key=' + apiKey;
+              fetch(url).then(r => r.json()).then(d => {
+                if (d.error) { console.error('API error:', d.error.message); process.exit(1); }
+                const ch = d.items && d.items[0];
+                if (!ch) { console.error('Channel not found'); process.exit(1); }
+                console.log('Channel:', ch.snippet.title);
+                console.log('Subscribers:', ch.statistics.subscriberCount);
+                console.log('Videos:', ch.statistics.videoCount);
+                console.log('Views:', ch.statistics.viewCount);
+              }).catch(e => { console.error(e); process.exit(1); });
+            "
+      - run:
+          name: Deploy Cloudflare Worker
+          command: |
+            if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+              echo "CLOUDFLARE_API_TOKEN not set — skipping worker deploy"
+              exit 0
+            fi
+            pnpm run deploy:worker
+          environment:
+            CLOUDFLARE_API_TOKEN: $CLOUDFLARE_API_TOKEN
 
 workflows:
   version: 2
@@ -53,3 +107,6 @@ workflows:
     jobs:
       - python-checks
       - node-checks
+      - youtube-worker:
+          requires:
+            - node-checks
