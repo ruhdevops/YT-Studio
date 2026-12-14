@@ -1,8 +1,11 @@
 {
-	"name": "<WORKER_NAME>",
+	"name": "yt-studio-worker",
 	"main": "src/index.ts",
-	"compatibility_date": "<COMPATIBILITY_DATE>",
+	"compatibility_date": "2024-11-01",
 	"observability": {
 		"enabled": true,
 	},
+	"vars": {
+		"DEFAULT_CHANNEL_ID": "UCrjJP_SHUeCmqpTSHJCXkdA"
+	}
 }
