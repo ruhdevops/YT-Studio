@@ -7,23 +7,45 @@ import {
 import { describe, it, expect } from "vitest";
 import worker from "../src/index";
 
-// For now, you'll need to do something like this to get a correctly-typed
-// `Request` to pass to `worker.fetch()`.
 const IncomingRequest = Request<unknown, IncomingRequestCfProperties>;
 
-describe("Hello World worker", () => {
-	it("responds with Hello World! (unit style)", async () => {
-		const request = new IncomingRequest("http://example.com");
-		// Create an empty context to pass to `worker.fetch()`.
+describe("YouTube API Worker", () => {
+	it("responds with healthy status (unit style)", async () => {
+		const request = new IncomingRequest("http://example.com/");
 		const ctx = createExecutionContext();
 		const response = await worker.fetch(request, env, ctx);
-		// Wait for all `Promise`s passed to `ctx.waitUntil()` to settle before running test assertions
 		await waitOnExecutionContext(ctx);
-		expect(await response.text()).toMatchInlineSnapshot(`"Hello World!"`);
+		expect(response.status).toBe(200);
+		const data = (await response.json()) as { status: string; worker: string };
+		expect(data.status).toBe("healthy");
+		expect(data.worker).toBe("yt-studio-worker");
 	});
 
-	it("responds with Hello World! (integration style)", async () => {
-		const response = await SELF.fetch("https://example.com");
-		expect(await response.text()).toMatchInlineSnapshot(`"Hello World!"`);
+	it("responds with healthy status (integration style)", async () => {
+		const response = await SELF.fetch("https://example.com/");
+		expect(response.status).toBe(200);
+		const data = (await response.json()) as { status: string };
+		expect(data.status).toBe("healthy");
+	});
+
+	it("returns demo videos when no API key is set", async () => {
+		const request = new IncomingRequest("http://example.com/api/videos");
+		const ctx = createExecutionContext();
+		const response = await worker.fetch(request, env, ctx);
+		await waitOnExecutionContext(ctx);
+		expect(response.status).toBe(200);
+		const data = (await response.json()) as { isDemo: boolean; videos: unknown[] };
+		expect(data.isDemo).toBe(true);
+		expect(Array.isArray(data.videos)).toBe(true);
+	});
+
+	it("returns 404 for unknown routes", async () => {
+		const response = await SELF.fetch("https://example.com/unknown-route");
+		expect(response.status).toBe(404);
+	});
+
+	it("returns 400 for search without query", async () => {
+		const response = await SELF.fetch("https://example.com/api/search");
+		expect(response.status).toBe(400);
 	});
 });
