@@ -25,27 +25,63 @@ jobs:
 
   node-checks:
     docker:
-      - image: cimg/node:20.18
+      - image: cimg/node:24.11
     steps:
       - checkout
       - run:
-          name: Install dependencies
+          name: Install root dependencies
           command: |
             sudo npm install -g pnpm
             pnpm install --frozen-lockfile
       - run:
-          name: Run linting
+          name: Install functions dependencies
+          command: |
+            cd functions
+            npm install
+      - run:
+          name: Run functions linting
           command: |
             cd functions
             npm run lint -- --max-warnings 0
       - run:
-          name: TypeScript type check
+          name: TypeScript type check (functions)
           command: |
             cd functions
-            npx tsc --noEmit
+            npm run build
       - run:
-          name: Quality GC check
-          command: npx quality-gc run || echo "Quality GC issues found"
+          name: Install app dependencies
+          command: |
+            cd app
+            npm install
+      - run:
+          name: Run app tests
+          command: |
+            cd app
+            npm run test -- --run
+
+  deploy-worker:
+    docker:
+      - image: cimg/node:24.11
+    steps:
+      - checkout
+      - run:
+          name: Install Wrangler
+          command: sudo npm install -g wrangler
+      - run:
+          name: Deploy YouTube API v3 Worker (root)
+          command: |
+            wrangler deploy src/youtube-worker.ts --name ytstudio \
+              --compatibility-date 2025-01-01
+          environment:
+            CLOUDFLARE_API_TOKEN: $CLOUDFLARE_API_TOKEN
+      - run:
+          name: Deploy YouTube API v3 Worker (app)
+          command: |
+            cd app
+            npm install
+            npm run deploy
+          environment:
+            CLOUDFLARE_API_TOKEN: $CLOUDFLARE_API_TOKEN
 
 workflows:
   version: 2
@@ -53,3 +89,16 @@ workflows:
     jobs:
       - python-checks
       - node-checks
+
+  deploy:
+    jobs:
+      - node-checks:
+          filters:
+            branches:
+              only: main
+      - deploy-worker:
+          requires:
+            - node-checks
+          filters:
+            branches:
+              only: main
