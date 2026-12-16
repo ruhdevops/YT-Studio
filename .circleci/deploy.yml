@@ -71,8 +71,8 @@ jobs:
             cd functions
             npx tsc --noEmit
       - run:
-          name: Quality GC check
-          command: npx quality-gc run
+          name: TypeScript type check (worker)
+          command: pnpm run type-check
 
   build:
     docker:
