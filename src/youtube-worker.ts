@@ -95,7 +95,8 @@ export default {
               health: '/',
               channel: '/api/channel',
               videos: '/api/videos',
-              search: '/api/search'
+              search: '/api/search',
+              stats: '/api/stats'
             }
         });
       }
@@ -218,9 +219,68 @@ export default {
         }
       }
 
+      if (path === '/api/stats') {
+        try {
+          const [channelResp, uploadsResp] = await Promise.all([
+            fetch('https://www.googleapis.com/youtube/v3/channels?part=statistics,snippet&id=' + channelId + '&key=' + apiKey),
+            fetch('https://www.googleapis.com/youtube/v3/channels?part=contentDetails&id=' + channelId + '&key=' + apiKey)
+          ]);
+          const [channelData, uploadsData] = await Promise.all([
+            channelResp.json() as Promise<any>,
+            uploadsResp.json() as Promise<any>
+          ]);
+
+          if (channelData.error) throw new Error(channelData.error.message);
+          if (!channelData.items?.[0]) throw new Error('Channel not found');
+
+          const ch = channelData.items[0];
+          const uploadsPlaylistId = uploadsData.items?.[0]?.contentDetails?.relatedPlaylists?.uploads || '';
+
+          const latestResp = await fetch(
+            'https://www.googleapis.com/youtube/v3/playlistItems?part=snippet,contentDetails&playlistId=' + uploadsPlaylistId + '&maxResults=5&key=' + apiKey
+          );
+          const latestData = await latestResp.json() as any;
+          const latestVideos = (latestData.items || []).map((item: any) => ({
+            id: item.contentDetails?.videoId || '',
+            title: item.snippet?.title || '',
+            thumbnail: item.snippet?.thumbnails?.high?.url || '',
+            publishedAt: item.snippet?.publishedAt || ''
+          }));
+
+          return respondJSON({
+            isDemo: false,
+            hasSecretBinding,
+            stats: {
+              channelId: ch.id,
+              title: ch.snippet?.title || '',
+              description: ch.snippet?.description || '',
+              thumbnail: ch.snippet?.thumbnails?.high?.url || '',
+              subscribers: ch.statistics?.subscriberCount || 'Hidden',
+              totalViews: ch.statistics?.viewCount || '0',
+              videoCount: parseInt(ch.statistics?.videoCount || '0', 10),
+              url: 'https://www.youtube.com/channel/' + ch.id
+            },
+            latestVideos,
+            fetchedAt: new Date().toISOString()
+          });
+        } catch (error) {
+          return respondJSON({
+            isDemo: true,
+            hasSecretBinding,
+            error: String(error),
+            stats: {
+              channelId,
+              title: 'Ruh Al Tarikh - Cinematic Islamic Archive',
+              url: 'https://www.youtube.com/channel/' + channelId
+            },
+            latestVideos: DEMO_VIDEOS.slice(0, 5)
+          });
+        }
+      }
+
       return respondJSON({
           error: 'Not found',
-          endpoints: ['/', '/api/channel', '/api/videos', '/api/search']
+          endpoints: ['/', '/api/channel', '/api/videos', '/api/search', '/api/stats']
       }, 404);
     } catch (error) {
       return respondJSON({
