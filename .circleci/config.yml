@@ -34,6 +34,11 @@ jobs:
             sudo npm install -g pnpm
             pnpm install --frozen-lockfile
       - run:
+          name: Install functions dependencies
+          command: |
+            cd functions
+            npm install
+      - run:
           name: Run linting
           command: |
             cd functions
@@ -42,10 +47,75 @@ jobs:
           name: TypeScript type check
           command: |
             cd functions
-            npx tsc --noEmit
+            ./node_modules/.bin/tsc --noEmit
+
+  fetch-youtube:
+    docker:
+      - image: cimg/base:stable
+    steps:
+      - checkout
       - run:
-          name: Quality GC check
-          command: npx quality-gc run || echo "Quality GC issues found"
+          name: Fetch YouTube API v3 Channel Stats
+          command: |
+            CHANNEL_ID="${CHANNEL_ID:-UCrjJP_SHUeCmqpTSHJCXkdA}"
+            if [ -z "${YOUTUBE_API_KEY}" ]; then
+              echo "WARNING: YOUTUBE_API_KEY not set — skipping live fetch"
+              echo "Channel ID: $CHANNEL_ID"
+              echo "Endpoints available: /api/channel, /api/videos, /api/search"
+              exit 0
+            fi
+
+            echo "Fetching channel stats for: $CHANNEL_ID"
+            RESPONSE=$(curl -sf \
+              "https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&id=${CHANNEL_ID}&key=${YOUTUBE_API_KEY}" \
+              2>&1) || { echo "ERROR: YouTube API request failed"; echo "$RESPONSE"; exit 1; }
+
+            echo "$RESPONSE" | python3 -c "
+import json, sys
+data = json.load(sys.stdin)
+if 'error' in data:
+    print('ERROR:', data['error']['message'])
+    sys.exit(1)
+items = data.get('items', [])
+if not items:
+    print('ERROR: Channel not found')
+    sys.exit(1)
+ch = items[0]
+snippet = ch.get('snippet', {})
+stats = ch.get('statistics', {})
+print('=== YouTube Channel Stats ===')
+print('Title:', snippet.get('title', 'N/A'))
+print('Subscribers:', stats.get('subscriberCount', 'Hidden'))
+print('Total Views:', stats.get('viewCount', '0'))
+print('Video Count:', stats.get('videoCount', '0'))
+print('Channel URL: https://www.youtube.com/channel/' + ch['id'])
+"
+
+  deploy-worker:
+    docker:
+      - image: cimg/node:20.18
+    steps:
+      - checkout
+      - run:
+          name: Install dependencies
+          command: |
+            sudo npm install -g pnpm
+            pnpm install --frozen-lockfile
+      - run:
+          name: Deploy Cloudflare Worker (ytstudio)
+          command: |
+            if [ -z "${CLOUDFLARE_API_TOKEN}" ]; then
+              echo "WARNING: CLOUDFLARE_API_TOKEN not set — skipping deploy"
+              echo "To deploy: set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in CircleCI env vars"
+              exit 0
+            fi
+            ./node_modules/.bin/wrangler deploy src/youtube-worker.ts \
+              --name ytstudio \
+              --compatibility-date 2025-01-01 \
+              --compatibility-flags nodejs_compat
+          environment:
+            CLOUDFLARE_API_TOKEN: $CLOUDFLARE_API_TOKEN
+            CLOUDFLARE_ACCOUNT_ID: $CLOUDFLARE_ACCOUNT_ID
 
 workflows:
   version: 2
@@ -53,3 +123,12 @@ workflows:
     jobs:
       - python-checks
       - node-checks
+      - fetch-youtube:
+          requires:
+            - node-checks
+      - deploy-worker:
+          requires:
+            - node-checks
+          filters:
+            branches:
+              only: main
