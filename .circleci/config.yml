@@ -29,23 +29,48 @@ jobs:
     steps:
       - checkout
       - run:
-          name: Install dependencies
+          name: Install pnpm and root dependencies
           command: |
             sudo npm install -g pnpm
             pnpm install --frozen-lockfile
       - run:
-          name: Run linting
+          name: Install functions dependencies
+          command: cd functions && npm install --legacy-peer-deps
+      - run:
+          name: Run ESLint on functions
           command: |
             cd functions
             npm run lint -- --max-warnings 0
       - run:
-          name: TypeScript type check
+          name: TypeScript type check (functions)
           command: |
             cd functions
-            npx tsc --noEmit
+            node_modules/.bin/tsc --noEmit
+      - run:
+          name: Run JavaScript unit tests
+          command: pnpm test:run
       - run:
           name: Quality GC check
-          command: npx quality-gc run || echo "Quality GC issues found"
+          command: node_modules/.bin/quality-gc run 2>/dev/null || echo "Quality GC check skipped or found issues"
+
+  worker-deploy:
+    docker:
+      - image: cimg/node:20.18
+    steps:
+      - checkout
+      - run:
+          name: Install pnpm and dependencies
+          command: |
+            sudo npm install -g pnpm
+            pnpm install --frozen-lockfile
+      - run:
+          name: Deploy YouTube API v3 Worker to Cloudflare
+          command: |
+            if [ -z "${CLOUDFLARE_API_TOKEN}" ]; then
+              echo "CLOUDFLARE_API_TOKEN not set — skipping worker deploy"
+              exit 0
+            fi
+            node_modules/.bin/wrangler deploy --config wrangler.jsonc --env production
 
 workflows:
   version: 2
@@ -53,3 +78,9 @@ workflows:
     jobs:
       - python-checks
       - node-checks
+      - worker-deploy:
+          requires:
+            - node-checks
+          filters:
+            branches:
+              only: main
