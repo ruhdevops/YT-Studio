@@ -1,8 +1,11 @@
 {
-	"name": "<WORKER_NAME>",
+	"name": "ytstudio",
 	"main": "src/index.ts",
-	"compatibility_date": "<COMPATIBILITY_DATE>",
+	"compatibility_date": "2025-01-01",
 	"observability": {
 		"enabled": true,
 	},
+	// Set secrets via: wrangler secret put YOUTUBE_API_KEY
+	// Optional vars (non-secret overrides):
+	// "vars": { "ENVIRONMENT": "production", "CHANNEL_ID": "UCrjJP_SHUeCmqpTSHJCXkdA" },
 }
