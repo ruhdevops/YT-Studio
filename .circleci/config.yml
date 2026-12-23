@@ -34,6 +34,11 @@ jobs:
             sudo npm install -g pnpm
             pnpm install --frozen-lockfile
       - run:
+          name: Install functions dependencies
+          command: |
+            cd functions
+            npm install --legacy-peer-deps
+      - run:
           name: Run linting
           command: |
             cd functions
@@ -47,9 +52,40 @@ jobs:
           name: Quality GC check
           command: npx quality-gc run || echo "Quality GC issues found"
 
+  worker-build:
+    docker:
+      - image: cimg/node:20.18
+    steps:
+      - checkout
+      - run:
+          name: Install pnpm and root dependencies
+          command: |
+            sudo npm install -g pnpm
+            pnpm install --frozen-lockfile
+      - run:
+          name: Validate YouTube API Worker (dry-run)
+          command: |
+            node_modules/.bin/wrangler deploy src/youtube-worker.ts \
+              --name ytstudio \
+              --dry-run \
+              --outdir /tmp/worker-dist \
+              --env ""
+      - run:
+          name: Run worker app tests
+          command: |
+            cd app
+            npm install
+            npm test -- --run
+      - run:
+          name: Validate worker bundle output
+          command: |
+            ls -la /tmp/worker-dist/
+            echo "Worker build artifacts validated"
+
 workflows:
   version: 2
   validate:
     jobs:
       - python-checks
       - node-checks
+      - worker-build
