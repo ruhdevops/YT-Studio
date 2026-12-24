@@ -12,10 +12,11 @@ jobs:
             pip install --user ruff mypy pytest pytest-cov
             echo 'export PATH="$HOME/.local/bin:$PATH"' >> $BASH_ENV
       - run:
-          name: Run Ruff linter and formatter
-          command: |
-            ruff check . --fix
-            ruff format .
+          name: Run Ruff linter (check only — no file modifications)
+          command: ruff check .
+      - run:
+          name: Run Ruff formatter (check only)
+          command: ruff format --check .
       - run:
           name: Run MyPy type checker
           command: mypy . || echo "MyPy found issues but continuing"
@@ -25,21 +26,25 @@ jobs:
 
   node-checks:
     docker:
-      - image: cimg/node:20.18
+      - image: cimg/node:22.11
     steps:
       - checkout
       - run:
-          name: Install dependencies
-          command: |
-            sudo npm install -g pnpm
-            pnpm install --frozen-lockfile
+          name: Install pnpm
+          command: sudo npm install -g pnpm
       - run:
-          name: Run linting
+          name: Install root dependencies
+          command: pnpm install --frozen-lockfile
+      - run:
+          name: Install functions dependencies
+          command: cd functions && npm install
+      - run:
+          name: Run ESLint on functions
           command: |
             cd functions
             npm run lint -- --max-warnings 0
       - run:
-          name: TypeScript type check
+          name: TypeScript type check (functions)
           command: |
             cd functions
             npx tsc --noEmit
@@ -47,9 +52,75 @@ jobs:
           name: Quality GC check
           command: npx quality-gc run || echo "Quality GC issues found"
 
+  worker-checks:
+    docker:
+      - image: cimg/node:22.11
+    steps:
+      - checkout
+      - run:
+          name: Install pnpm
+          command: sudo npm install -g pnpm
+      - run:
+          name: Install dependencies
+          command: pnpm install --frozen-lockfile
+      - run:
+          name: TypeScript check (Cloudflare Worker)
+          command: pnpm exec tsc --noEmit -p tsconfig.json
+      - run:
+          name: Validate YouTube worker structure
+          command: |
+            echo "Validating YouTube worker endpoints..."
+            node -e "
+              const src = require('fs').readFileSync('src/youtube-worker.ts', 'utf8');
+              const endpoints = ['/api/channel', '/api/videos', '/api/search', '/health'];
+              endpoints.forEach(ep => {
+                if (!src.includes(ep)) { console.error('Missing endpoint: ' + ep); process.exit(1); }
+                console.log('Found endpoint: ' + ep);
+              });
+              console.log('All YouTube API v3 endpoints validated.');
+            "
+
+  worker-deploy:
+    docker:
+      - image: cimg/node:22.11
+    steps:
+      - checkout
+      - run:
+          name: Install pnpm
+          command: sudo npm install -g pnpm
+      - run:
+          name: Install dependencies
+          command: pnpm install --frozen-lockfile
+      - run:
+          name: Deploy Cloudflare Worker (ytstudio)
+          command: |
+            if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+              echo "CLOUDFLARE_API_TOKEN not set — skipping worker deployment."
+              echo "To enable deployment, add CLOUDFLARE_API_TOKEN to CircleCI project environment variables."
+              exit 0
+            fi
+            pnpm run deploy:worker
+          environment:
+            CLOUDFLARE_API_TOKEN: $CLOUDFLARE_API_TOKEN
+
 workflows:
   version: 2
+
   validate:
     jobs:
       - python-checks
       - node-checks
+      - worker-checks
+
+  deploy:
+    jobs:
+      - worker-checks:
+          filters:
+            branches:
+              only: main
+      - worker-deploy:
+          requires:
+            - worker-checks
+          filters:
+            branches:
+              only: main
