@@ -1,0 +1,14 @@
+name = "yt-studio-youtube-api"
+main = "src/youtube-worker.ts"
+compatibility_date = "2024-09-23"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+ENVIRONMENT = "production"
+CHANNEL_ID = "UCrjJP_SHUeCmqpTSHJCXkdA"
+
+# Secrets — set via: wrangler secret put YOUTUBE_API_KEY
+# YOUTUBE_API_KEY is not listed here; it must be set as a secret
+
+[[build]]
+command = ""
