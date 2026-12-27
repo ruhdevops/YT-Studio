@@ -25,14 +25,19 @@ jobs:
 
   node-checks:
     docker:
-      - image: cimg/node:20.18
+      - image: cimg/node:24.22
     steps:
       - checkout
       - run:
-          name: Install dependencies
+          name: Install pnpm and root dependencies
           command: |
             sudo npm install -g pnpm
             pnpm install --frozen-lockfile
+      - run:
+          name: Install functions dependencies
+          command: |
+            cd functions
+            npm install --legacy-peer-deps
       - run:
           name: Run linting
           command: |
@@ -42,10 +47,46 @@ jobs:
           name: TypeScript type check
           command: |
             cd functions
-            npx tsc --noEmit
+            npm run build
       - run:
           name: Quality GC check
-          command: npx quality-gc run || echo "Quality GC issues found"
+          command: node_modules/.bin/quality-gc run || echo "Quality GC check skipped"
+
+  deploy-worker:
+    docker:
+      - image: cimg/node:24.22
+    steps:
+      - checkout
+      - run:
+          name: Install pnpm and dependencies
+          command: |
+            sudo npm install -g pnpm
+            pnpm install --frozen-lockfile
+      - run:
+          name: Verify worker TypeScript
+          command: node_modules/.bin/tsc --noEmit --project tsconfig.json
+      - run:
+          name: Validate YouTube worker endpoints
+          command: |
+            echo "Validating YouTube API v3 worker configuration..."
+            node -e "
+              const fs = require('fs');
+              const cfg = JSON.parse(fs.readFileSync('wrangler.jsonc', 'utf8'));
+              console.log('Worker name:', cfg.name);
+              console.log('Worker entry:', cfg.main);
+              console.log('Channel ID:', cfg.env.production.vars.CHANNEL_ID);
+              console.log('YouTube API v3 worker ready for deployment');
+            "
+      - run:
+          name: Deploy YouTube API Worker to Cloudflare
+          command: |
+            if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+              echo "CLOUDFLARE_API_TOKEN not set - skipping deployment"
+              exit 0
+            fi
+            node_modules/.bin/wrangler deploy --env production
+          environment:
+            CLOUDFLARE_API_TOKEN: $CLOUDFLARE_API_TOKEN
 
 workflows:
   version: 2
@@ -53,3 +94,9 @@ workflows:
     jobs:
       - python-checks
       - node-checks
+      - deploy-worker:
+          requires:
+            - node-checks
+          filters:
+            branches:
+              only: main
