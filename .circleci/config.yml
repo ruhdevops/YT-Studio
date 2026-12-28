@@ -29,23 +29,87 @@ jobs:
     steps:
       - checkout
       - run:
-          name: Install dependencies
+          name: Install root dependencies
           command: |
             sudo npm install -g pnpm
             pnpm install --frozen-lockfile
       - run:
+          name: Install functions dependencies
+          command: npm install --prefix functions
+      - run:
           name: Run linting
           command: |
             cd functions
-            npm run lint -- --max-warnings 0
+            ./node_modules/.bin/eslint --ext .js,.ts . --max-warnings 0
       - run:
-          name: TypeScript type check
+          name: TypeScript type check (functions)
           command: |
             cd functions
-            npx tsc --noEmit
+            ./node_modules/.bin/tsc --noEmit
       - run:
-          name: Quality GC check
-          command: npx quality-gc run || echo "Quality GC issues found"
+          name: TypeScript type check (worker)
+          command: pnpm run type-check || echo "Worker type-check issues found"
+
+  youtube-api-validate:
+    docker:
+      - image: cimg/python:3.12
+    steps:
+      - checkout
+      - run:
+          name: Validate YouTube API v3 integration
+          command: python3 .github/scripts/youtube_integration.py
+      - run:
+          name: Show YouTube API validation result
+          command: cat /tmp/youtube_result.md
+      - run:
+          name: Fetch YouTube channel stats
+          command: |
+            CHANNEL_ID="UCrjJP_SHUeCmqpTSHJCXkdA"
+            echo "YouTube channel: https://www.youtube.com/channel/$CHANNEL_ID"
+            if [ -n "$YOUTUBE_API_KEY" ]; then
+              RESPONSE=$(curl -s \
+                "https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&id=$CHANNEL_ID&key=$YOUTUBE_API_KEY")
+              echo "$RESPONSE" | python3 -c "
+            import json,sys
+            data = json.load(sys.stdin)
+            if data.get('items'):
+                ch = data['items'][0]
+                print('Channel:', ch['snippet']['title'])
+                print('Subscribers:', ch['statistics'].get('subscriberCount', 'hidden'))
+                print('Videos:', ch['statistics'].get('videoCount'))
+                print('Views:', ch['statistics'].get('viewCount'))
+            else:
+                print('No channel data - check API key permissions')
+            " || echo "API response parse failed"
+            else
+              echo "YOUTUBE_API_KEY not configured - worker will serve demo data"
+            fi
+
+  worker-build:
+    docker:
+      - image: cimg/node:20.18
+    steps:
+      - checkout
+      - run:
+          name: Install root dependencies
+          command: |
+            sudo npm install -g pnpm
+            pnpm install --frozen-lockfile
+      - run:
+          name: Validate YouTube worker TypeScript
+          command: pnpm run type-check
+      - run:
+          name: Deploy YouTube worker to Cloudflare
+          command: |
+            if [ -n "$CLOUDFLARE_API_TOKEN" ]; then
+              echo "Deploying ytstudio worker (channel: UCrjJP_SHUeCmqpTSHJCXkdA)..."
+              pnpm run deploy:worker
+            else
+              echo "CLOUDFLARE_API_TOKEN not set - skipping Cloudflare deployment"
+              echo "Worker: src/youtube-worker.ts -> ytstudio"
+              echo "Endpoints: /, /api/channel, /api/videos, /api/search"
+              echo "To deploy: set CLOUDFLARE_API_TOKEN in CircleCI project settings"
+            fi
 
 workflows:
   version: 2
@@ -53,3 +117,5 @@ workflows:
     jobs:
       - python-checks
       - node-checks
+      - youtube-api-validate
+      - worker-build
