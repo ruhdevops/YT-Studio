@@ -29,10 +29,16 @@ jobs:
     steps:
       - checkout
       - run:
-          name: Install dependencies
+          name: Install root dependencies
           command: |
             sudo npm install -g pnpm
             pnpm install --frozen-lockfile
+      - run:
+          name: Install Firebase Functions dependencies
+          command: |
+            cd functions
+            node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json'));p.dependencies['firebase-admin']='^13.9.0';fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');"
+            npm ci
       - run:
           name: Run linting
           command: |
@@ -47,9 +53,39 @@ jobs:
           name: Quality GC check
           command: npx quality-gc run || echo "Quality GC issues found"
 
+  worker-build:
+    docker:
+      - image: cimg/node:20.18
+    steps:
+      - checkout
+      - run:
+          name: Install dependencies
+          command: |
+            sudo npm install -g pnpm
+            pnpm install --frozen-lockfile
+      - run:
+          name: TypeScript check for YouTube API Worker
+          command: npx tsc --noEmit --project tsconfig.json
+      - run:
+          name: Validate Cloudflare Worker configuration
+          command: |
+            echo "YouTube API Worker: src/youtube-worker.ts"
+            echo "Channel ID: $(node -e "const fs=require('fs');const c=fs.readFileSync('wrangler.jsonc','utf8').replace(/\/\/[^\n]*/g,'');const j=JSON.parse(c);console.log(j.vars.CHANNEL_ID);")"
+            echo "Endpoints: /api/channel, /api/videos, /api/search"
+      - run:
+          name: Deploy YouTube Worker to Cloudflare
+          command: |
+            if [ -n "$CLOUDFLARE_API_TOKEN" ]; then
+              echo "Deploying YouTube API worker to Cloudflare Workers..."
+              pnpm run deploy:worker
+            else
+              echo "CLOUDFLARE_API_TOKEN not set - skipping deploy (configure in CircleCI project settings to enable)"
+            fi
+
 workflows:
   version: 2
   validate:
     jobs:
       - python-checks
       - node-checks
+      - worker-build
