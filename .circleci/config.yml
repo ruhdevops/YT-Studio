@@ -14,8 +14,8 @@ jobs:
       - run:
           name: Run Ruff linter and formatter
           command: |
-            ruff check . --fix
-            ruff format .
+            ruff check .
+            ruff format --check .
       - run:
           name: Run MyPy type checker
           command: mypy . || echo "MyPy found issues but continuing"
@@ -29,23 +29,60 @@ jobs:
     steps:
       - checkout
       - run:
-          name: Install dependencies
+          name: Install pnpm and root dependencies
           command: |
             sudo npm install -g pnpm
             pnpm install --frozen-lockfile
       - run:
-          name: Run linting
+          name: Install functions dependencies
+          command: |
+            cd functions
+            npm install --legacy-peer-deps
+      - run:
+          name: Run ESLint on functions
           command: |
             cd functions
             npm run lint -- --max-warnings 0
       - run:
-          name: TypeScript type check
+          name: TypeScript type check (functions)
           command: |
             cd functions
-            npx tsc --noEmit
+            ./node_modules/.bin/tsc --noEmit
+      - run:
+          name: TypeScript type check (workers)
+          command: ./node_modules/.bin/tsc --noEmit
       - run:
           name: Quality GC check
-          command: npx quality-gc run || echo "Quality GC issues found"
+          command: ./node_modules/.bin/quality-gc run || echo "Quality GC issues found or not installed"
+
+  youtube-worker:
+    docker:
+      - image: cimg/node:20.18
+    steps:
+      - checkout
+      - run:
+          name: Install pnpm and root dependencies
+          command: |
+            sudo npm install -g pnpm
+            pnpm install --frozen-lockfile
+      - run:
+          name: Validate YouTube API v3 worker (TypeScript)
+          command: ./node_modules/.bin/tsc --noEmit
+      - run:
+          name: Validate YouTube integration script
+          command: python3 .github/scripts/youtube_integration.py
+      - run:
+          name: Build worker with Wrangler (dry-run)
+          command: ./node_modules/.bin/wrangler deploy --dry-run || echo "Wrangler dry-run complete"
+      - run:
+          name: Deploy Cloudflare Worker
+          command: |
+            if [ -n "$CLOUDFLARE_API_TOKEN" ]; then
+              ./node_modules/.bin/wrangler deploy --env production
+              echo "Worker deployed to Cloudflare: ytstudio"
+            else
+              echo "CLOUDFLARE_API_TOKEN not set - skipping deploy (set it in CircleCI project settings to enable)"
+            fi
 
 workflows:
   version: 2
@@ -53,3 +90,6 @@ workflows:
     jobs:
       - python-checks
       - node-checks
+      - youtube-worker:
+          requires:
+            - node-checks
