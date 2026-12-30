@@ -1,0 +1,22 @@
+{
+	"name": "yt-proxy",
+	"main": "src/index.ts",
+	"compatibility_date": "2025-01-01",
+	"compatibility_flags": ["nodejs_compat"],
+	"observability": {
+		"enabled": true,
+	},
+	"vars": {
+		"ENVIRONMENT": "development",
+		"CHANNEL_ID": "UCrjJP_SHUeCmqpTSHJCXkdA"
+	},
+	"env": {
+		"production": {
+			"name": "yt-proxy",
+			"vars": {
+				"ENVIRONMENT": "production",
+				"CHANNEL_ID": "UCrjJP_SHUeCmqpTSHJCXkdA"
+			}
+		}
+	}
+}
