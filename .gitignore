@@ -54,6 +54,10 @@ firebase.json
 .firebaserc
 js/*.backup
 *.json
+!package.json
+!tsconfig.json
+!tsconfig.*.json
+!wrangler.jsonc
 .secret_key
 .agent/
 .genkit/
