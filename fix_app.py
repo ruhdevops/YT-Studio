@@ -1,5 +1,3 @@
-import sys
-
 filepath = 'js/app.js'
 with open(filepath, 'r') as f:
     lines = f.readlines()
