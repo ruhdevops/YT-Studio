@@ -29,7 +29,7 @@ jobs:
     steps:
       - checkout
       - run:
-          name: Install dependencies
+          name: Install Node.js and pnpm
           command: |
             sudo npm install -g pnpm
             pnpm install --frozen-lockfile
@@ -37,15 +37,51 @@ jobs:
           name: Run linting
           command: |
             cd functions
+            npm install --legacy-peer-deps
             npm run lint -- --max-warnings 0
       - run:
           name: TypeScript type check
           command: |
             cd functions
-            npx tsc --noEmit
+            ./node_modules/.bin/tsc --noEmit
       - run:
           name: Quality GC check
           command: npx quality-gc run || echo "Quality GC issues found"
+
+  worker-checks:
+    docker:
+      - image: cimg/node:20.18
+    steps:
+      - checkout
+      - run:
+          name: Install worker dependencies
+          command: |
+            cd app
+            npm install
+      - run:
+          name: Run worker tests
+          command: |
+            cd app
+            npm test -- --run
+
+  worker-deploy:
+    docker:
+      - image: cimg/node:20.18
+    steps:
+      - checkout
+      - run:
+          name: Install worker dependencies
+          command: |
+            cd app
+            npm install
+      - run:
+          name: Deploy YouTube API worker
+          command: |
+            cd app
+            npm run deploy
+          environment:
+            CLOUDFLARE_API_TOKEN: $CLOUDFLARE_API_TOKEN
+            CLOUDFLARE_ACCOUNT_ID: $CLOUDFLARE_ACCOUNT_ID
 
 workflows:
   version: 2
@@ -53,3 +89,17 @@ workflows:
     jobs:
       - python-checks
       - node-checks
+      - worker-checks
+
+  deploy:
+    jobs:
+      - worker-checks:
+          filters:
+            branches:
+              only: main
+      - worker-deploy:
+          requires:
+            - worker-checks
+          filters:
+            branches:
+              only: main
